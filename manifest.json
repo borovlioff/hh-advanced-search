@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "HH: Расширенный поиск (всплывающее окно)",
+  "version": "1.2",
+  "description": "Показывает расширенный поиск прямо на странице HH",
+  "content_scripts": [
+    {
+      "matches": ["*://*.hh.ru/*", "*://*.krasnoyarsk.hh.ru/*"],
+      "js": ["content.js"],
+      "css": ["content.css"]
+    }
+  ],
+  "host_permissions": [
+    "https://krasnoyarsk.hh.ru/shards/vacancy/search*"
+  ]
+}
