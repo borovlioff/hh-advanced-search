@@ -14,3 +14,6 @@
 
 1. В поле поиска вводим запрос и нажимаем кнопку "Загрузить вакансии"
 2. В списке вакансий можно просматривать и фильтровать результаты
+
+![Кнопка](https://raw.githubusercontent.com/borovlioff/hh-advanced-search/refs/heads/main/1.png)
+![Фильтры](https://raw.githubusercontent.com/borovlioff/hh-advanced-search/refs/heads/main/2.png)
