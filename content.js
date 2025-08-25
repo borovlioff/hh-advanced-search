@@ -25,32 +25,32 @@ if (!document.querySelector('#hh-advanced-search-btn')) {
 
 // Создаём модальное окно
 function createModal() {
-  // Удаляем, если уже открыто
   if (document.getElementById('hh-modal-overlay')) {
     document.getElementById('hh-modal-overlay').remove();
     return;
   }
 
-  // Получаем последний запрос из localStorage
   const lastQuery = localStorage.getItem('hh-advanced-search-query') || 'Системный аналитик';
 
-  // HTML модального окна
   const overlay = document.createElement('div');
   overlay.id = 'hh-modal-overlay';
   overlay.innerHTML = `
     <div id="hh-modal">
       <div id="hh-modal-header">
-        <h3>🔍 Расширенный поиск вакансий</h3>
+        <h3>🔍 Расширенный поиск вакансий <span id="progress"></span></h3>
         <button id="hh-modal-close">&times;</button>
       </div>
       <div id="hh-modal-body">
         <p class="subtitle">Найдено: <strong id="hh-count">0</strong></p>
 
-        <!-- Фильтры -->
         <div class="filters">
           <div class="filter-group">
-            <label>Поисковый запрос</label>
+            <label>Ключевые слова (через запятую)</label>
             <input type="text" placeholder="Системный аналитик, Data Analyst..." id="searchQuery" value="${lastQuery}">
+          </div>
+          <div class="filter-group">
+            <label>Исключить слова (через запятую)</label>
+            <input type="text" placeholder="пример: стажёр, junior" id="excludeKeywords">
           </div>
           <div class="filter-group">
             <label>Город</label>
@@ -113,7 +113,6 @@ function createModal() {
           </div>
         </div>
 
-        <!-- Список вакансий -->
         <div id="hh-vacancies" class="vacancy-list"></div>
         <div id="hh-no-results" class="no-results" style="display: none;">
           По вашим критериям вакансии не найдены.
@@ -125,305 +124,222 @@ function createModal() {
       </div>
     </div>
   `;
-
-  // Добавляем в DOM
   document.body.appendChild(overlay);
 
-  // === Элементы DOM ===
   const modal = document.getElementById('hh-modal-overlay');
   const loadBtn = document.getElementById('hh-load-btn');
   const closeBtn = document.getElementById('hh-close-btn');
   const modalClose = document.getElementById('hh-modal-close');
-  const vacancies = document.getElementById('hh-vacancies');
-  const noResults = document.getElementById('hh-no-results');
-  const countEl = document.getElementById('hh-count');
-
-  // Фильтры
-  const searchQuery = document.getElementById('searchQuery');
-  const areaFilter = document.getElementById('areaFilter');
-  const salaryFrom = document.getElementById('salaryFrom');
-  const salaryTo = document.getElementById('salaryTo');
-  const responsesFrom = document.getElementById('responsesFrom');
-  const responsesTo = document.getElementById('responsesTo');
-  const workFormatFilter = document.getElementById('workFormatFilter');
-  const daysFilter = document.getElementById('daysFilter');
-  const letterFilter = document.getElementById('letterFilter');
-  const sortOrder = document.getElementById('sortOrder');
-
-  // === Состояние ===
-  let allVacancies = []; // Все загруженные вакансии
-
-  // === Вспомогательные функции для дат ===
-  function parseDate(dateStr) {
-    return dateStr ? new Date(dateStr) : null;
-  }
-
-  function formatDateTime(dateStr) {
-    const date = parseDate(dateStr);
-    return date ? new Intl.DateTimeFormat('ru-RU').format(date) : 'неизвестно';
-  }
-
-  function daysAgo(dateStr) {
-    const date = parseDate(dateStr);
-    if (!date) return Infinity;
-    const now = new Date();
-    const diffTime = now - date;
-    return diffTime / (1000 * 60 * 60 * 24); // в днях
-  }
+  const progress = document.getElementById('progress');
+  let allVacancies = [];
 
   // === Загрузка всех вакансий с пагинацией ===
   async function loadAllVacancies() {
     const limit = 200;
     const baseUrl = 'https://krasnoyarsk.hh.ru/shards/vacancy/search';
-   const query = searchQuery.value.trim() || 'Системный аналитик'; 
-    const urlParams = new URLSearchParams({
-      text: query,
-      area: 113,
-      limit: limit,
-      page: 0
-    });
+    const query = document.getElementById('searchQuery').value.trim() || 'Системный аналитик';
+    const urlParams = new URLSearchParams({ text: query, area: 113, limit, page: 0 });
 
     let allVacancies = [];
-    let totalVacancies = null;
-
     try {
-      // Сохраняем запрос
-      localStorage.setItem('hh-advanced-search-query', searchQuery.value.trim() || 'Системный аналитик');
+      localStorage.setItem('hh-advanced-search-query', query);
 
-      // Первый запрос — чтобы получить общее количество
       const firstResponse = await fetch(`${baseUrl}?${urlParams.toString()}`, {
         method: 'GET',
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-          'Accept': 'application/json',
-          'Referer': 'https://krasnoyarsk.hh.ru/'
-        }
+        headers: { 'Accept': 'application/json' }
       });
 
       if (!firstResponse.ok) throw new Error(`Ошибка сети: ${firstResponse.status}`);
 
       const firstData = await firstResponse.json();
-
-      totalVacancies = firstData.searchCounts?.value || 0;
-      console.log(`Найдено вакансий: ${totalVacancies}`);
-
-      const vacanciesFromFirst = firstData.vacancySearchResult?.vacancies || [];
-      allVacancies = allVacancies.concat(vacanciesFromFirst);
+      const totalVacancies = firstData.searchCounts?.value || 0;
+      allVacancies = allVacancies.concat(firstData.vacancySearchResult?.vacancies || []);
 
       const totalPages = Math.ceil(totalVacancies / limit);
 
-      // Загружаем остальные страницы
       for (let page = 1; page < totalPages; page++) {
         urlParams.set('page', page);
-        await new Promise(resolve => setTimeout(resolve, 3000)); // 3 секунды задержки
+        await new Promise(r => setTimeout(r, 3000));
 
-        console.log(`Загрузка страницы ${page + 1} из ${totalPages}...`);
-
-        const response = await fetch(`${baseUrl}?${urlParams.toString()}`, {
-          method: 'GET',
-          headers: {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-            'Accept': 'application/json',
-            'Referer': 'https://krasnoyarsk.hh.ru/'
-          }
-        });
-
-        if (!response.ok) {
-          console.warn(`Ошибка на странице ${page}: ${response.status}`);
-          continue;
-        }
-
+        const response = await fetch(`${baseUrl}?${urlParams.toString()}`, { method: 'GET', headers: { 'Accept': 'application/json' } });
+        if (!response.ok) continue;
         const data = await response.json();
-        const vacancies = data.vacancySearchResult?.vacancies || [];
-        allVacancies = allVacancies.concat(vacancies);
+        allVacancies = allVacancies.concat(data.vacancySearchResult?.vacancies || []);
+        progress.textContent = `${(page * 100) / totalPages}%`;
       }
 
-      // Удаление дубликатов по vacancyId
       const seenIds = new Set();
-      const uniqueVacancies = [];
-      for (const vacancy of allVacancies) {
-        if (!seenIds.has(vacancy.vacancyId)) {
-          seenIds.add(vacancy.vacancyId);
-          uniqueVacancies.push(vacancy);
-        }
-      }
-
-      console.log(`✅ Загружено уникальных вакансий: ${uniqueVacancies.length}`);
-      return uniqueVacancies;
+      return allVacancies.filter(v => {
+        if (seenIds.has(v.vacancyId)) return false;
+        seenIds.add(v.vacancyId);
+        return true;
+      });
 
     } catch (err) {
-      console.error('❌ Ошибка при загрузке:', err);
-      alert('Не удалось загрузить вакансии. Проверьте подключение.');
+      console.error(err);
+      alert('Не удалось загрузить вакансии.');
       return allVacancies;
     }
   }
 
-  // === Фильтрация и отображение ===
+  // === Фильтрация ===
   function applyFilters() {
-    const filtered = allVacancies.filter(vacancy => {
-      const areaMatch = !areaFilter.value ||
-        vacancy.area.name.toLowerCase().includes(areaFilter.value.toLowerCase());
+    const includeKeywords = (document.getElementById('searchQuery').value || '').toLowerCase();
+    const excludeKeywords = (document.getElementById('excludeKeywords').value || '').toLowerCase().split(',').map(w => w.trim()).filter(Boolean);
+    const areaFilterVal = (document.getElementById('areaFilter').value || '').toLowerCase();
+    const salaryFromVal = +document.getElementById('salaryFrom').value || null;
+    const salaryToVal = +document.getElementById('salaryTo').value || null;
+    const responsesFromVal = +document.getElementById('responsesFrom').value || null;
+    const responsesToVal = +document.getElementById('responsesTo').value || null;
+    const workFormatVal = document.getElementById('workFormatFilter').value;
+    const daysVal = +document.getElementById('daysFilter').value || null;
+    const letterVal = document.getElementById('letterFilter').value;
+    const sortOrderVal = document.getElementById('sortOrder').value;
 
-      const hasCompensation = vacancy.compensation && !vacancy.compensation.noCompensation;
-      const salary = hasCompensation ? vacancy.compensation : null;
-      const salaryFromVal = salaryFrom.value ? +salaryFrom.value : null;
-      const salaryToVal = salaryTo.value ? +salaryTo.value : null;
-      const salaryFromMatch = !salaryFromVal || (salary && salary.from && salary.from >= salaryFromVal);
-      const salaryToMatch = !salaryToVal || (salary && salary.to && salary.to <= salaryToVal);
+    const filtered = allVacancies.filter(v => {
+      const title = v.name?.toLowerCase() || '';
+      const company = v.company?.name?.toLowerCase() || '';
+      const desc = v.description?.toLowerCase() || '';
 
-      const responses = vacancy.totalResponsesCount || 0;
-      const responsesFromVal = responsesFrom.value ? +responsesFrom.value : null;
-      const responsesToVal = responsesTo.value ? +responsesTo.value : null;
-      const responsesMatch = (!responsesFromVal || responses >= responsesFromVal) &&
-                             (!responsesToVal || responses <= responsesToVal);
+      const keywordMatch = (!includeKeywords || title.includes(includeKeywords) || company.includes(includeKeywords) || desc.includes(includeKeywords)) &&
+                           (!excludeKeywords.length || !excludeKeywords.some(w => title.includes(w) || company.includes(w) || desc.includes(w)));
+
+      const areaMatch = !areaFilterVal || (v.area?.name?.toLowerCase() || '').includes(areaFilterVal);
+
+      const hasSalary = v.compensation && !v.compensation.noCompensation;
+      const salaryFromMatch = !salaryFromVal || (hasSalary && v.compensation.from >= salaryFromVal);
+      const salaryToMatch = !salaryToVal || (hasSalary && v.compensation.to <= salaryToVal);
+
+      const responses = v.totalResponsesCount || 0;
+      const responsesFromMatch = !responsesFromVal || responses >= responsesFromVal;
+      const responsesToMatch = !responsesToVal || responses <= responsesToVal;
 
       let workFormat = null;
-      if (vacancy.workFormats?.length) {
-        for (const fmt of vacancy.workFormats) {
+      if (v.workFormats?.length) {
+        for (const fmt of v.workFormats) {
           if (fmt.workFormatsElement?.includes('REMOTE')) workFormat = 'REMOTE';
           if (fmt.workFormatsElement?.includes('ON_SITE')) workFormat = 'ON_SITE';
           if (fmt.workFormatsElement?.includes('HYBRID')) workFormat = 'HYBRID';
         }
-      } else if (vacancy['@workSchedule'] === 'remote') {
-        workFormat = 'REMOTE';
       }
-      const workFormatMatch = !workFormatFilter.value || workFormat === workFormatFilter.value;
+      const workFormatMatch = !workFormatVal || workFormat === workFormatVal;
 
-      const daysFilterVal = daysFilter.value;
-      let dateMatch = true;
-      if (daysFilterVal) {
-        const daysAgoValue = daysAgo(vacancy.publicationTime?.$);
-        dateMatch = daysAgoValue <= parseInt(daysFilterVal);
-      }
+      const daysAgoValue = v.publicationTime?.$ ? (new Date() - new Date(v.publicationTime.$)) / (1000*60*60*24) : Infinity;
+      const dateMatch = !daysVal || daysAgoValue <= daysVal;
 
-      const letterFilterVal = letterFilter.value;
-      const letterMatch = !letterFilterVal ||
-        (letterFilterVal === 'required' && vacancy['@responseLetterRequired'] === true) ||
-        (letterFilterVal === 'not_required' && vacancy['@responseLetterRequired'] === false);
+      const letterMatch = !letterVal ||
+                          (letterVal === 'required' && v['@responseLetterRequired'] === true) ||
+                          (letterVal === 'not_required' && v['@responseLetterRequired'] === false);
 
-      return areaMatch &&
-             salaryFromMatch &&
-             salaryToMatch &&
-             responsesMatch &&
-             workFormatMatch &&
-             dateMatch &&
-             letterMatch;
+      return keywordMatch && areaMatch && salaryFromMatch && salaryToMatch &&
+             responsesFromMatch && responsesToMatch && workFormatMatch && dateMatch && letterMatch;
     });
 
-    // Сортировка
-    let sorted = [...filtered];
-    if (sortOrder.value === 'responses_desc') {
-      sorted.sort((a, b) => (b.totalResponsesCount || 0) - (a.totalResponsesCount || 0));
-    } else if (sortOrder.value === 'responses_asc') {
-      sorted.sort((a, b) => (a.totalResponsesCount || 0) - (b.totalResponsesCount || 0));
-    }
+    if (sortOrderVal === 'responses_desc') filtered.sort((a,b) => (b.totalResponsesCount||0)-(a.totalResponsesCount||0));
+    if (sortOrderVal === 'responses_asc') filtered.sort((a,b) => (a.totalResponsesCount||0)-(b.totalResponsesCount||0));
 
-    // Отображение
-    vacancies.innerHTML = '';
-    if (sorted.length === 0) {
+    const vacanciesEl = document.getElementById('hh-vacancies');
+    const noResults = document.getElementById('hh-no-results');
+    const countEl = document.getElementById('hh-count');
+    vacanciesEl.innerHTML = '';
+
+    if (!filtered.length) {
       noResults.style.display = 'block';
     } else {
       noResults.style.display = 'none';
-      sorted.forEach(vacancy => {
+      filtered.forEach(v => {
         const card = document.createElement('div');
         card.className = 'vacancy-card';
-
         let salaryText = 'не указана';
-        if (vacancy.compensation && !vacancy.compensation.noCompensation) {
-          const from = vacancy.compensation.from ? `${vacancy.compensation.from} ₽` : '';
-          const to = vacancy.compensation.to ? `${vacancy.compensation.to} ₽` : '';
+        if (v.compensation && !v.compensation.noCompensation) {
+          const from = v.compensation.from ? `${v.compensation.from} ₽` : '';
+          const to = v.compensation.to ? `${v.compensation.to} ₽` : '';
           salaryText = from && to ? `${from} – ${to}` : from || to;
-          if (vacancy.compensation.gross) salaryText += ' (до вычета)';
+          if (v.compensation.gross) salaryText += ' (до вычета)';
         }
 
-        let workFormat = '—';
-        if (vacancy.workFormats?.length) {
-          for (const fmt of vacancy.workFormats) {
-            if (fmt.workFormatsElement?.includes('REMOTE')) workFormat = 'Удалённо';
-            if (fmt.workFormatsElement?.includes('ON_SITE')) workFormat = 'В офисе';
-            if (fmt.workFormatsElement?.includes('HYBRID')) workFormat = 'Гибрид';
+        let workFormatStr = '—';
+        if (v.workFormats?.length) {
+          for (const fmt of v.workFormats) {
+            if (fmt.workFormatsElement?.includes('REMOTE')) workFormatStr = 'Удалённо';
+            if (fmt.workFormatsElement?.includes('ON_SITE')) workFormatStr = 'В офисе';
+            if (fmt.workFormatsElement?.includes('HYBRID')) workFormatStr = 'Гибрид';
           }
-        } else if (vacancy['@workSchedule'] === 'remote') {
-          workFormat = 'Удалённо';
-        }
+        } else if (v['@workSchedule'] === 'remote') workFormatStr = 'Удалённо';
 
-        const pubDate = formatDateTime(vacancy.publicationTime?.$);
-        const hasIT = vacancy.company?.badges?.badge?.some(b => b.type === 'employer-it-accreditation');
+        const pubDate = v.publicationTime?.$ ? new Intl.DateTimeFormat('ru-RU').format(new Date(v.publicationTime.$)) : 'неизвестно';
+        const hasIT = v.company?.badges?.badge?.some(b => b.type === 'employer-it-accreditation');
 
         card.innerHTML = `
-          <h3 class="vacancy-title"><a href="${vacancy.links?.desktop.trim()}" target="_blank">${vacancy.name}</a></h3>
-          <div class="vacancy-company">${vacancy.company.name}</div>
+          <h3 class="vacancy-title"><a href="${v.links?.desktop}" target="_blank">${v.name}</a></h3>
+          <div class="vacancy-company">${v.company?.name || '—'}</div>
           <div class="vacancy-meta">
-            <span class="tag">${vacancy.area.name}</span>
+            <span class="tag">${v.area?.name || '—'}</span>
             <span class="tag">${salaryText}</span>
-            <span class="tag">${workFormat}</span>
+            <span class="tag">${workFormatStr}</span>
             <span class="tag secondary">${pubDate}</span>
-            <span class="tag">Откликов: ${vacancy.totalResponsesCount || 0}</span>
-            <span class="tag secondary">+${vacancy.responsesCount || 0} за сутки</span>
-            ${vacancy['@responseLetterRequired'] ? '<span class="tag secondary">📝 Письмо нужно</span>' : ''}
+            <span class="tag">Откликов: ${v.totalResponsesCount || 0}</span>
+            <span class="tag secondary">+${v.responsesCount || 0} за сутки</span>
+            ${v['@responseLetterRequired'] ? '<span class="tag secondary">📝 Письмо нужно</span>' : ''}
             ${hasIT ? '<span class="tag it">IT</span>' : ''}
           </div>
         `;
-        vacancies.appendChild(card);
+        vacanciesEl.appendChild(card);
       });
     }
 
-    countEl.textContent = sorted.length;
+    countEl.textContent = filtered.length;
   }
 
-  // === Загрузка вакансий ===
-  loadBtn.addEventListener('click', async () => {
-    loadBtn.disabled = true;
-    loadBtn.textContent = 'Загрузка...';
-    vacancies.innerHTML = '';
-    noResults.style.display = 'none';
+// === После загрузки вакансий ===
+loadBtn.addEventListener('click', async () => {
+  loadBtn.disabled = true;
+  loadBtn.textContent = 'Загрузка...';
+  allVacancies = await loadAllVacancies(); // загружаем все вакансии
+  applyFilters(); // показываем сразу все результаты
 
-    allVacancies = await loadAllVacancies();
-    applyFilters();
+  // Добавляем кнопку "Применить фильтры", если её ещё нет
+  if (!document.getElementById('applyFiltersBtn')) {
+    const btnContainer = document.createElement('div');
+    btnContainer.style.cssText = "grid-column: span 2; margin-top: 10px;";
+    btnContainer.innerHTML = `
+      <button id="applyFiltersBtn" style="
+        padding: 8px 16px;
+        background: #2c5282;
+        color: white;
+        border: none;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 14px;
+        width: 100%;
+      ">Применить фильтры</button>
+    `;
+    document.querySelector('.filters').appendChild(btnContainer);
 
-    // Добавляем кнопку "Применить фильтры"
-    if (!document.getElementById('applyFiltersBtn')) {
-      const btnContainer = document.createElement('div');
-      btnContainer.style.cssText = "grid-column: span 2;";
-      btnContainer.innerHTML = `
-        <button id="applyFiltersBtn" style="
-          padding: 8px 16px;
-          background: #2c5282;
-          color: white;
-          border: none;
-          border-radius: 6px;
-          cursor: pointer;
-          font-size: 14px;
-          width: 100%;
-        ">Применить фильтры</button>
-      `;
-      document.querySelector('.filters').appendChild(btnContainer);
-    }
+    document.getElementById('applyFiltersBtn').addEventListener('click', () => {
+      applyFilters(); // применяем фильтры к уже загруженным вакансиям
+    });
+  }
 
-    document.getElementById('applyFiltersBtn').onclick = applyFilters;
+  loadBtn.disabled = false;
+  loadBtn.textContent = 'Загрузить вакансии';
+});
 
-    loadBtn.disabled = false;
-    loadBtn.textContent = 'Загрузить вакансии';
-  });
-
-  // === Обработчики событий ===
-
-  // Очистка фильтров
   document.getElementById('clearFilters').addEventListener('click', () => {
-    searchQuery.value = 'Системный аналитик';
-    areaFilter.value = '';
-    salaryFrom.value = '';
-    salaryTo.value = '';
-    responsesFrom.value = '';
-    responsesTo.value = '';
-    workFormatFilter.value = '';
-    daysFilter.value = '';
-    letterFilter.value = '';
-    sortOrder.value = '';
+    document.getElementById('searchQuery').value = 'Системный аналитик';
+    document.getElementById('excludeKeywords').value = '';
+    document.getElementById('areaFilter').value = '';
+    document.getElementById('salaryFrom').value = '';
+    document.getElementById('salaryTo').value = '';
+    document.getElementById('responsesFrom').value = '';
+    document.getElementById('responsesTo').value = '';
+    document.getElementById('workFormatFilter').value = '';
+    document.getElementById('daysFilter').value = '';
+    document.getElementById('letterFilter').value = '';
+    document.getElementById('sortOrder').value = '';
     applyFilters();
   });
 
-  // Закрытие окна
   modalClose.addEventListener('click', () => modal.remove());
   closeBtn.addEventListener('click', () => modal.remove());
 }
